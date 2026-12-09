@@ -1,0 +1,101 @@
+name: Terraform Azure CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-demo-deployment
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform CI/CD
+    runs-on: [self-hosted, Windows, terraform-demo]
+
+    defaults:
+      run:
+        shell: pwsh
+
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+      ARM_USE_OIDC: "true"
+      ARM_USE_CLI: "false"
+
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      TF_VAR_location: eastus
+      TF_VAR_resource_group_name: rg-terraform-cicd-demo
+      TF_VAR_environment: demo
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Terraform installation
+        run: terraform version
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      - name: Prepare persistent workspace
+        run: |
+          $destination = "C:\terraform-demo\live"
+
+          New-Item -ItemType Directory `
+            -Force -Path $destination | Out-Null
+
+          Get-ChildItem -Path $destination -Filter "*.tf" |
+            Remove-Item -Force
+
+          Copy-Item -Path "*.tf" `
+            -Destination $destination -Force
+
+          if (Test-Path ".terraform.lock.hcl") {
+            Copy-Item ".terraform.lock.hcl" `
+              -Destination $destination -Force
+          }
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Terraform Init
+        run: |
+          terraform -chdir="C:\terraform-demo\live" init
+
+      - name: Terraform Validate
+        run: |
+          terraform -chdir="C:\terraform-demo\live" validate
+
+      - name: Terraform Plan
+        run: |
+          terraform -chdir="C:\terraform-demo\live" plan `
+            -out=deployment.tfplan
+
+      - name: Terraform Apply
+        if: github.ref == 'refs/heads/main'
+        run: |
+          terraform -chdir="C:\terraform-demo\live" apply `
+            deployment.tfplan
+
+      - name: Terraform Output
+        run: |
+          terraform -chdir="C:\terraform-demo\live" output
