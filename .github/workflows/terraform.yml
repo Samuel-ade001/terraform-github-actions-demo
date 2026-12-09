@@ -87,8 +87,8 @@ jobs:
 
       - name: Terraform Plan
         run: |
-          terraform -chdir="C:\terraform-demo\live" plan `
-            -out=deployment.tfplan
+          terraform -chdir="C:\terraform-demo\live" plan -out=deployment.tfplan
+
 
       - name: Terraform Apply
         if: github.ref == 'refs/heads/main'
